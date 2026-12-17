@@ -1,0 +1,36 @@
+name: Gemini 코드 리뷰
+
+# BaekjoonHub가 풀이를 main에 푸시하면, 새로 올라온 풀이 파일마다
+# Gemini가 리뷰를 작성해 해당 커밋에 코멘트로 달아 줍니다.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - ".github/**"
+      - "README.md"
+  # Actions 탭에서 커밋 SHA를 넣어 수동으로 다시 리뷰할 수도 있습니다.
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "리뷰할 커밋 SHA (비우면 main의 최신 커밋)"
+        required: false
+
+permissions:
+  contents: write # 커밋 코멘트 작성에 필요
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20 # 429 백오프 대기 시간을 고려
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Gemini로 풀이 리뷰
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_SHA: ${{ github.event.inputs.sha }}
+        run: python3 .github/scripts/gemini_review.py
