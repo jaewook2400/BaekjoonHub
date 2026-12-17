@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import html
+import http.client
 import json
 import os
 import random
@@ -130,11 +131,14 @@ def request_with_backoff(url: str, *, data: dict | None, headers: dict, label: s
             log(f"  [{label}] HTTP {e.code} → {wait:.1f}초 후 재시도 "
                 f"({attempt + 1}/{MAX_RETRIES})")
             time.sleep(wait)
-        except (urllib.error.URLError, TimeoutError) as e:
+        # 연결이 응답 없이 끊김(RemoteDisconnected), 리셋, 타임아웃 등.
+        # RemoteDisconnected는 URLError가 아니라서 OSError/HTTPException으로 잡아야 한다.
+        except (OSError, http.client.HTTPException) as e:
             if attempt == MAX_RETRIES:
                 raise
             wait = min(BACKOFF_MAX, BACKOFF_BASE * (2 ** attempt)) + random.uniform(0, 1)
-            log(f"  [{label}] 네트워크 오류({e}) → {wait:.1f}초 후 재시도")
+            log(f"  [{label}] 네트워크 오류({type(e).__name__}: {e}) → {wait:.1f}초 후 재시도 "
+                f"({attempt + 1}/{MAX_RETRIES})")
             time.sleep(wait)
     raise RuntimeError("unreachable")
 
@@ -160,6 +164,11 @@ def call_gemini(prompt: str, api_key: str, models: list[str]) -> tuple[str, str]
                 log(f"  {model} 사용 불가 (HTTP {e.status}), 다음 모델 시도")
                 continue
             raise
+        except (OSError, http.client.HTTPException) as e:
+            # 백오프를 다 써도 연결이 계속 끊기면 다음 모델로
+            last_err = e
+            log(f"  {model} 연결 실패 ({type(e).__name__}), 다음 모델 시도")
+            continue
         parts = (res.get("candidates") or [{}])[0].get("content", {}).get("parts", [])
         text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
         if text.strip():
